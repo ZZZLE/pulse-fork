@@ -6,12 +6,16 @@
 #include "app_internal.h"
 #include "link_resolve.h"
 #include "toolbar_apps.h"
+#include "app_navigation.h"
+#include "session.h"
+#include "shell_verbs.h"
 
 #include "../common/localization.h"
 #include "../ui/toolbar_pin_drag.h"
 #include "../ui/drag_drop.h"
 #include "../ui/fluent_menu.h"
 #include "../ui/toolbar_picker.h"
+#include "../ui/settings_page_ids.h"
 
 #include <shlobj.h>
 
@@ -523,6 +527,39 @@ void OpenSelectionFromToolbar(AppState& s) {
     }
 }
 
+// 已排除的程序：再弹一个菜单把它们列出来，点哪一项就恢复它。
+// 用菜单而不是设置页，省掉一整套布局和命中代码。
+void ShowHiddenAppsMenu(AppState& s, POINT screen) {
+    if (!EnsureMenu(s)) return;
+    constexpr int kRestoreCommand = 36300;
+    auto& hidden = s.appPrefs.toolbar_open_hidden_apps;
+    std::vector<ui::FluentMenuItem> items;
+    if (hidden.empty()) {
+        ui::FluentMenuItem empty;
+        empty.text = L"没有已排除的程序";
+        empty.enabled = false;
+        items.push_back(std::move(empty));
+    } else {
+        for (size_t i = 0; i < hidden.size(); ++i) {
+            const size_t eq = hidden[i].find(L'=');
+            const std::wstring ext = eq == std::wstring::npos ? std::wstring() : hidden[i].substr(0, eq);
+            const std::wstring exe = eq == std::wstring::npos ? hidden[i] : hidden[i].substr(eq + 1);
+            ui::FluentMenuItem row;
+            row.command = kRestoreCommand + static_cast<int>(i);
+            row.text = (ext.empty() ? L"所有类型" : ext) + L" · " + app::ProgramFriendlyName(exe);
+            row.icon = app::ProgramMenuIcon(exe);
+            items.push_back(std::move(row));
+        }
+    }
+    const int cmd = s.menu->TrackPopup(screen, std::move(items));
+    if (cmd >= kRestoreCommand && cmd < kRestoreCommand + static_cast<int>(hidden.size())) {
+        // 恢复：从排除列表里删掉这一条，菜单下次就会重新列出该程序。
+        hidden.erase(hidden.begin() + (cmd - kRestoreCommand));
+        if (!s.isolatedTest) s.appPrefs.Save();
+        InvalidateRect(s.hwnd, nullptr, FALSE);
+    }
+}
+
 void ShowToolbarOpenMenu(AppState& s, POINT screen) {
     if (!EnsureMenu(s)) return;
     const ToolbarOpenTarget target = ToolbarOpenTargetFor(s);
@@ -532,6 +569,18 @@ void ShowToolbarOpenMenu(AppState& s, POINT screen) {
     const app::ToolbarDefaultApp fallback = app::DescribeToolbarDefaultAppNow(ext);
     constexpr int kDefaultCommand = 36000;
     constexpr int kRememberedCommand = 36064;
+    constexpr int kMoreCommand = 36100;
+    constexpr int kExcludeCommand = 36200;
+    constexpr int kExcludeMoreCommand = 36220;
+    constexpr int kManageHiddenCommand = 36260;
+    constexpr size_t kMoreCap = 12;
+    // 「打开方式」→ 列表行尾的 × 把这个程序从菜单里移除（记进设置）。
+    // 只在悬停时显示：常驻会盖住右侧徽标，也显得菜单很吵。
+    const auto add_exclude = [](ui::FluentMenuItem& row, int command) {
+        row.trailing_vector_icon = ui::StoreIcon::Close;
+        row.trailing_command = command;
+        row.trailing_on_hover = true;
+    };
     std::vector<ui::FluentMenuItem> items;
     ui::FluentMenuItem def;
     def.command = kDefaultCommand;
@@ -543,7 +592,8 @@ void ShowToolbarOpenMenu(AppState& s, POINT screen) {
     def.marked = chosen.empty();
     def.separator_after = true;
     items.push_back(std::move(def));
-    const auto suggestions = app::SuggestToolbarApps({ext}, {}, 8);
+    const auto suggestions = app::SuggestToolbarApps({ext}, {}, 8, true,
+                                                     app::ToolbarOpenHiddenFor(s.appPrefs.toolbar_open_hidden_apps, ext));
     std::vector<std::wstring> listed;
     for (size_t i = 0; i < suggestions.size() && i < 8; ++i) {
         ui::FluentMenuItem row;
@@ -551,6 +601,7 @@ void ShowToolbarOpenMenu(AppState& s, POINT screen) {
         row.text = suggestions[i].name;
         row.icon = suggestions[i].icon;
         row.marked = !chosen.empty() && app::ProgramListHas({chosen}, suggestions[i].exe);
+        add_exclude(row, kExcludeCommand + static_cast<int>(i));
         listed.push_back(suggestions[i].exe);
         items.push_back(std::move(row));
     }
@@ -563,6 +614,32 @@ void ShowToolbarOpenMenu(AppState& s, POINT screen) {
         row.marked = true;
         items.push_back(std::move(row));
     }
+    // 更多应用: everything else registered for the type. This is where apps that
+    // kept their ProgID out of OpenWithProgids show up — Photoshop, for one.
+    const auto more = app::SuggestToolbarApps({ext}, listed, kMoreCap, false,
+                                              app::ToolbarOpenHiddenFor(s.appPrefs.toolbar_open_hidden_apps, ext));
+    if (!more.empty()) {
+        if (!items.empty()) items.back().separator_after = true;
+        for (size_t i = 0; i < more.size(); ++i) {
+            ui::FluentMenuItem row;
+            row.command = kMoreCommand + static_cast<int>(i);
+            row.text = more[i].name;
+            row.icon = more[i].icon;
+            row.marked = !chosen.empty() && app::ProgramListHas({chosen}, more[i].exe);
+            add_exclude(row, kExcludeMoreCommand + static_cast<int>(i));
+            listed.push_back(more[i].exe);
+            items.push_back(std::move(row));
+        }
+    }
+    // 菜单底部：已排除的程序在设置里管理。这一项不带 ×。
+    {
+        if (!items.empty()) items.back().separator_after = true;
+        ui::FluentMenuItem row;
+        row.command = kManageHiddenCommand;
+        row.text = L"已排除的程序…";
+        row.vector_icon = ui::StoreIcon::Close;
+        items.push_back(std::move(row));
+    }
     // 光标落在当前选中的那一项上（默认项或记住的程序），不是第一行。
     if (s.menu) {
         for (int i = 0; i < static_cast<int>(items.size()); ++i)
@@ -571,7 +648,49 @@ void ShowToolbarOpenMenu(AppState& s, POINT screen) {
                 break;
             }
     }
-    const int cmd = s.menu->TrackPopup(screen, std::move(items));
+    // 行尾 × 的排除：点一下菜单不关，该行就地变「已排除」；重开菜单才消失。
+    bool hidden_changed = false;
+    const auto hide_one = [&](const std::wstring& exe) {
+        if (exe.empty()) return;
+        // 按类型记录：.jpg 排除了 PS，不影响 .png 的列表。
+        // 这里必须整条精确比较：ProgramListHas 是按文件名比的，同名的
+        // 程序在别的类型里已经排除时会被误判成"已存在"而跳过。
+        const std::wstring entry = ext + L"=" + exe;
+        const auto& list = s.appPrefs.toolbar_open_hidden_apps;
+        if (std::find(list.begin(), list.end(), entry) == list.end()) {
+            s.appPrefs.toolbar_open_hidden_apps.push_back(entry);
+            hidden_changed = true;
+        }
+    };
+    if (s.menu) {
+        s.menu->SetCommandHook([&](int hit) -> bool {
+            const std::wstring* exe = nullptr;
+            if (hit >= kExcludeCommand && hit < kExcludeCommand + 8) {
+                const size_t i = static_cast<size_t>(hit - kExcludeCommand);
+                if (i < suggestions.size()) exe = &suggestions[i].exe;
+            } else if (hit >= kExcludeMoreCommand &&
+                       hit < kExcludeMoreCommand + static_cast<int>(kMoreCap)) {
+                const size_t i = static_cast<size_t>(hit - kExcludeMoreCommand);
+                if (i < more.size()) exe = &more[i].exe;
+            }
+            if (!exe) return false;
+            hide_one(*exe);
+            // 就地标记（行数不变，ReplaceItems 才接受）：菜单保持打开，
+            // 可以接着排除其它行；重新打开时该行才真正消失。
+            for (auto& row : items) {
+                if (row.command == hit) {
+                    row.text += L"（已排除）";
+                    row.enabled = false;
+                    row.trailing_command = 0;
+                    break;
+                }
+            }
+            if (s.menu) s.menu->ReplaceItems(items);
+            return true;
+        });
+    }
+    const int cmd = s.menu->TrackPopup(screen, items);
+    s.menu->SetCommandHook(nullptr);
     bool changed = false;
     if (cmd == kDefaultCommand)
         changed = app::SetToolbarOpenApp(s.appPrefs.toolbar_open_apps, ext, std::wstring());
@@ -579,6 +698,19 @@ void ShowToolbarOpenMenu(AppState& s, POINT screen) {
         const size_t i = static_cast<size_t>(cmd - kDefaultCommand - 1);
         if (i < suggestions.size())
             changed = app::SetToolbarOpenApp(s.appPrefs.toolbar_open_apps, ext, suggestions[i].exe);
+    } else if (cmd >= kMoreCommand && cmd < kMoreCommand + static_cast<int>(kMoreCap)) {
+        const size_t i = static_cast<size_t>(cmd - kMoreCommand);
+        if (i < more.size())
+            changed = app::SetToolbarOpenApp(s.appPrefs.toolbar_open_apps, ext, more[i].exe);
+    } else if (cmd == kManageHiddenCommand) {
+        // 图形化的排除列表：再弹一个菜单，点哪项就恢复它。
+        ShowHiddenAppsMenu(s, screen);
+        return;
+    }
+    // 排除命令已由 command hook 处理，这里只剩选择默认程序。
+    if (hidden_changed) {
+        if (!s.isolatedTest) s.appPrefs.Save();
+        InvalidateRect(s.hwnd, nullptr, FALSE);
     }
     if (!changed) return;
     if (!s.isolatedTest) s.appPrefs.Save();

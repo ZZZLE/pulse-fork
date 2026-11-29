@@ -274,9 +274,31 @@ bool ToolbarAppOpensNow(const std::wstring& exe, const std::wstring& ext) {
     return opens;
 }
 
+std::vector<std::wstring> ToolbarOpenHiddenFor(const std::vector<std::wstring>& hidden,
+                                               const std::wstring& ext) {
+    std::vector<std::wstring> out;
+    const std::wstring key = ToolbarLower(ext);
+    for (const auto& entry : hidden) {
+        const size_t eq = entry.find(L'=');
+        if (eq == std::wstring::npos) {
+            // 旧格式（只有 exe）：当时没有按类型区分，继续对所有类型生效。
+            out.push_back(entry);
+            continue;
+        }
+        if (ToolbarLower(entry.substr(0, eq)) == key) out.push_back(entry.substr(eq + 1));
+    }
+    return out;
+}
+
 std::vector<SuggestedToolbarApp> SuggestToolbarApps(const std::vector<std::wstring>& exts,
                                                     const std::vector<std::wstring>& exclude,
-                                                    size_t cap) {
+                                                    size_t cap,
+                                                    bool recommended_only,
+                                                    const std::vector<std::wstring>& hidden_apps) {
+    // Programs the user removed from the open-with menu.
+    const auto hidden = [&hidden_apps](const std::wstring& exe) {
+        return ProgramListHas(hidden_apps, exe);
+    };
     struct Candidate {
         SuggestedToolbarApp app;
         std::wstring icon_ref;
@@ -288,7 +310,9 @@ std::vector<SuggestedToolbarApp> SuggestToolbarApps(const std::vector<std::wstri
     for (const auto& ext : exts) {
         if (ext.empty() || ext == L".lnk") continue;
         IEnumAssocHandlers* handlers = nullptr;
-        if (FAILED(SHAssocEnumHandlers(ext.c_str(), ASSOC_FILTER_RECOMMENDED, &handlers)) || !handlers)
+        if (FAILED(SHAssocEnumHandlers(ext.c_str(),
+                                       recommended_only ? ASSOC_FILTER_RECOMMENDED : ASSOC_FILTER_NONE,
+                                       &handlers)) || !handlers)
             continue;
         IAssocHandler* handler = nullptr;
         ULONG fetched = 0;
@@ -301,7 +325,8 @@ std::vector<SuggestedToolbarApp> SuggestToolbarApps(const std::vector<std::wstri
                 // Desktop programs only: Store handlers have no exe to start
                 // with arguments.
                 if (ToolbarFileExt(exe) == L".exe" && attrs != INVALID_FILE_ATTRIBUTES &&
-                    !(attrs & FILE_ATTRIBUTE_DIRECTORY) && !ProgramListHas(exclude, exe)) {
+                    !(attrs & FILE_ATTRIBUTE_DIRECTORY) && !ProgramListHas(exclude, exe) &&
+                    !hidden(exe)) {
                     Candidate& c = found[ToolbarLower(exe)];
                     if (c.app.exe.empty()) {
                         c.app.exe = exe;

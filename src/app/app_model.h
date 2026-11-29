@@ -828,7 +828,8 @@ ui::WindowViewModel BuildWindowViewModel(const Pane& pane,
                                          uint32_t sidebar_hidden_mask = 0,
                                          bool starred_expanded = true,
                                          const std::vector<int>* sidebar_order = nullptr,
-                                         uint32_t quick_access_hidden_mask = 0);
+                                         uint32_t quick_access_hidden_mask = 0,
+                                         const std::vector<std::wstring>* toolbar_open_hidden = nullptr);
 // Keys of the built-in links in quick_access (the sidebar's default order).
 std::vector<std::wstring> BuiltinQuickAccessDefaultKeys(const std::vector<SidebarEntry>& quick_access);
 // Quick-access rows in display order: built-in links and pinned folders, in the

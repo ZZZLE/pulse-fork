@@ -1360,7 +1360,12 @@ bool FluentMenu::RenderSurface(const FluentMenuModel& model, int hover_row, int 
                 }
             } else if (it->trailing_command) spec.bounds.right -= 32.0f * scale_;
             painter_.DrawMenuItem(spec);
-            if (it->trailing_command && it->trailing_vector_icon != StoreIcon::None) {
+            // A hover-only trailing action is not drawn until the row is hot:
+            // trailing_on_hover used to hide only its plate, which left the
+            // glyph sitting on every row.
+            const bool trailing_visible = i == hover_row || !it->trailing_on_hover;
+            if (trailing_visible && it->trailing_command &&
+                it->trailing_vector_icon != StoreIcon::None) {
                 const float right = static_cast<float>(ShadowMargin() + cw) - 6.0f * scale_;
                 const float top = y + (model.RowHeightPx(i) - 22.0f * scale_) * .5f;
                 const auto button = D2D1::RectF(right - 24.0f * scale_, top, right, top + 22.0f * scale_);
@@ -1944,6 +1949,8 @@ void FluentMenu::OnMouse(POINT client_pt, bool button_up) {
         if (row >= 0) {
             int cmd = InvokeAt(row, static_cast<float>(client_pt.x));
             if (cmd != 0) {
+                // The caller may keep the menu open (per-row actions).
+                if (command_hook_ && command_hook_(cmd)) return;
                 result_ = cmd;
                 Dismiss();
             }

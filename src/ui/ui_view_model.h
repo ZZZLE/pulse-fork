@@ -1301,6 +1301,8 @@ struct WindowViewModel {
     // the button at its placeholder (a bare 打开 icon).
     std::wstring toolbar_open_name;
     common::MenuIconRef toolbar_open_icon;
+    // 打开方式里被排除的程序（条目为 "ext=exe"）。设置页列出它们，可以恢复。
+    std::vector<std::wstring> toolbar_open_hidden;
     // A file drag is over the window: the selection chip and the pinned
     // commands give way, the apps (drop targets) stay (prototype note 6).
     bool toolbar_drop_mode = false;

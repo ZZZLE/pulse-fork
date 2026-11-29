@@ -185,8 +185,21 @@ struct SuggestedToolbarApp {
     std::wstring name;
     common::MenuIconRef icon;
 };
+// The programs hidden from the open-with menu for `ext`. Entries are
+// "ext=exe"; an entry without '=' predates per-type hiding and still applies to
+// every type.
+std::vector<std::wstring> ToolbarOpenHiddenFor(const std::vector<std::wstring>& hidden,
+                                               const std::wstring& ext);
+
+// Programs that can open these types. `recommended_only` asks the shell for its
+// short "recommended" list; false asks for everything registered for the type,
+// which is where apps that kept their ProgID out of OpenWithProgids end up
+// (Photoshop, for one). `hidden_apps` are exe paths the user removed from the
+// open-with menu; they are never listed again.
 std::vector<SuggestedToolbarApp> SuggestToolbarApps(const std::vector<std::wstring>& exts,
                                                     const std::vector<std::wstring>& exclude,
-                                                    size_t cap);
+                                                    size_t cap,
+                                                    bool recommended_only = true,
+                                                    const std::vector<std::wstring>& hidden_apps = {});
 
 }  // namespace pulse::app

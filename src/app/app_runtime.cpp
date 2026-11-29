@@ -3001,7 +3001,7 @@ ui::WindowViewModel BuildVm(AppState& s, bool probe_details) {
     ui::WindowViewModel vm = app::BuildWindowViewModel(*s.pane, s.sidebar,
         s.pane->focused, s.maximized, s.darkMode, &s.places, s.sidebarCollapsedMask,
         SidebarHiddenMaskWithBar(s), s.starredExpanded, &s.sidebarOrder,
-        s.sidebarQuickAccessHiddenMask);
+        s.sidebarQuickAccessHiddenMask, &s.appPrefs.toolbar_open_hidden_apps);
     vm_phase(3);
     if (s.renameIndex >= 0 && s.hwndRenameEdit && IsWindowVisible(s.hwndRenameEdit)) {
         DWORD rename_from = 0, rename_to = 0;

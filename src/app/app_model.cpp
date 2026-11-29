@@ -3391,10 +3391,12 @@ ui::WindowViewModel BuildWindowViewModel(const Pane& pane,
                                          uint32_t sidebar_hidden_mask,
                                          bool starred_expanded,
                                          const std::vector<int>* sidebar_order,
-                                         uint32_t quick_access_hidden_mask) {
+                                         uint32_t quick_access_hidden_mask,
+                                         const std::vector<std::wstring>* toolbar_open_hidden) {
     ui::WindowViewModel vm;
     const Tab* tab = pane.ActiveTab();
     if (!tab) return vm;
+    if (toolbar_open_hidden) vm.toolbar_open_hidden = *toolbar_open_hidden;
     // Sections are keyed by logical id and emitted in the user's order, so the
     // masks stay valid after a header drag reorders them.
     const std::vector<int> order =

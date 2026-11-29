@@ -251,6 +251,11 @@ public:
     // screen. Never shrinks an open menu. False, changing nothing, for another
     // shape or when a visible flyout's rows would change.
     bool ReplaceItems(std::vector<FluentMenuItem> items);
+    // A command clicked while the menu is open is offered to this hook first:
+    // returning true means the caller handled it and the menu stays open (it
+    // can then ReplaceItems to show the result). Used by the open-with menu's
+    // per-row exclude, so one click does not close the whole list.
+    void SetCommandHook(std::function<bool(int)> hook) { command_hook_ = std::move(hook); }
     void SetFilterPlaceholder(std::wstring text) { filter_placeholder_ = std::move(text); }
     const std::wstring& LastFilterQuery() const { return filter_query_; }
     // True when the last TrackPopup closed because Enter was pressed with no
@@ -472,6 +477,8 @@ private:
     BYTE present_alpha_ = 0;       // alpha of the last Present (repaints keep it)
     int slide_sign_ = -1;          // -1 slides down into place, +1 slides up
     int hover_row_ = -1;
+    // Offered every clicked command first; true keeps the menu open.
+    std::function<bool(int)> command_hook_;
     int hover_swatch_ = -1;
     int max_visible_rows_ = 0;
     float scroll_y_ = 0.0f;

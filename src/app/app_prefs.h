@@ -284,6 +284,9 @@ struct AppPrefs {
     // The program the open button starts, per file type: entries are "ext=exe"
     // (".txt=C:\Windows\notepad.exe"). No entry: the type's default program.
     std::vector<std::wstring> toolbar_open_apps;
+    // 打开方式菜单里被手动排除的程序（exe 路径）。用户在这里移除的项，
+    // 「更多应用」也不会再列出来。
+    std::vector<std::wstring> toolbar_open_hidden_apps;
     std::vector<std::wstring> toolbar_view_order = NormalizeToolbarViewOrder({});
     // Actions the selection chip may show, in chip order, by id
     // (toolbar_selection.h). Without the json key: all, default order.
