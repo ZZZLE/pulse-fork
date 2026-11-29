@@ -1,4 +1,4 @@
-﻿#include <stdexcept>
+#include <stdexcept>
 #include <chrono>
 #include "thumbnail_cache.h"
 #include "thumbnail_pack_store.h"
@@ -1045,9 +1045,10 @@ void ThumbnailCache::Reset() {
     if (wake_event_) SetEvent(wake_event_);
     cv_.notify_all();
     store_cv_.notify_all();
-    if (worker_.joinable()) CancelSynchronousIo(worker_.native_handle());
-    for (auto& lane : extra_lanes_)
-        if (lane.worker.joinable()) CancelSynchronousIo(lane.worker.native_handle());
+    // No CancelSynchronousIo here: it waits for the worker to acknowledge the
+    // cancellation, so a synchronous read on a slow or network file blocked the
+    // UI thread for 400 ms to over a second (measured). Workers poll running_
+    // and the wake event, so they still exit on their own.
     if (worker_.joinable()) worker_.join();
     for (auto& lane : extra_lanes_)
         if (lane.worker.joinable()) lane.worker.join();

@@ -215,7 +215,8 @@ std::shared_future<void> DirWatch::StopAsync() {
         state_->callback_ = {};
     }
     if (thread_.joinable()) {
-        CancelSynchronousIo(thread_.native_handle());
+        // hStop_ already ends the watch; detaching keeps the caller (often the
+        // UI on close) from blocking while the worker acknowledges a cancel.
         thread_.detach();
     }
     state_.reset(); // The worker owns handles and pending OVERLAPPED until drained.

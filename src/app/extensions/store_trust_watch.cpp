@@ -125,7 +125,8 @@ StoreTrustWatch::StoreTrustWatch(std::wstring root, uint64_t generation, std::ve
 StoreTrustWatch::~StoreTrustWatch() {
     { std::lock_guard lock(impl_->mutex); impl_->stopping = true; }
     impl_->wake.notify_all();
-    CancelSynchronousIo(worker_.native_handle());
+    // stopping/wake end the worker; the bounded wait below is the guarantee, so
+    // no synchronous I/O cancel is needed (it blocked the destroying thread).
     std::unique_lock lock(impl_->mutex);
     const bool done = impl_->wake.wait_for(lock, std::chrono::milliseconds(200), [this] { return impl_->finished; });
     lock.unlock();

@@ -162,7 +162,8 @@ bool DevelopmentReload::Start(uint64_t generation, std::wstring path, std::wstri
 void DevelopmentReload::Stop() {
     if (impl_->stopped) SetEvent(impl_->stopped);
     if (impl_->worker.joinable()) {
-        CancelSynchronousIo(impl_->worker.native_handle());
+        // stopped already ends the watch loop; cancelling its I/O synchronously
+        // would block Stop() (called while extensions are being torn down).
         impl_->worker.join();
     }
     if (impl_->stopped) { CloseHandle(impl_->stopped); impl_->stopped = nullptr; }

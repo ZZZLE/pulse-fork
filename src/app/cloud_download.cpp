@@ -36,8 +36,9 @@ bool SamePath(const std::wstring& a, const std::wstring& b) {
 void Cancel(const std::shared_ptr<Job>& job) {
     if (!job) return;
     job->cancel = true;
+    // The worker checks job->cancel between chunks; cancelling its synchronous
+    // I/O synchronously blocked the caller (the UI on a cancel click).
     std::lock_guard lock(job->thread_mutex);
-    if (job->thread) CancelSynchronousIo(job->thread);
 }
 
 // --test-instance only: stand in for a sync engine (slow chunks so progress
