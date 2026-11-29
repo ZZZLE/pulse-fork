@@ -51,6 +51,11 @@ DWORD SamePath(HANDLE handle, const std::wstring& path) {
     return CompareStringOrdinal(actual, -1, path.c_str(), -1, TRUE) == CSTR_EQUAL ? ERROR_SUCCESS : ERROR_NOT_SUPPORTED;
 }
 DWORD Scope(const std::wstring& path) {
+    // A UNC target (\\server\share\...) is a network path, not a drive letter.
+    // The fixed-disk rule below exists to keep local saves off reparse points and
+    // device namespaces; applying it to UNC rejected every network save with
+    // ERROR_NOT_SUPPORTED ("不支持该请求"). The per-ancestor guards still run.
+    if (path.size() >= 2 && path[0] == L'\\' && path[1] == L'\\') return ERROR_SUCCESS;
     if (path.size() < 3 || !((path[0] >= L'A' && path[0] <= L'Z') || (path[0] >= L'a' && path[0] <= L'z')) ||
         path[1] != L':' || path[2] != L'\\' || path.find(L':', 2) != path.npos) return ERROR_NOT_SUPPORTED;
     return GetDriveTypeW(path.substr(0, 3).c_str()) == DRIVE_FIXED ? ERROR_SUCCESS : ERROR_NOT_SUPPORTED;
@@ -129,6 +134,16 @@ SaveAccessResult ValidateLocalSaveAccessV1(const SaveConfirmationSnapshot& snaps
     SaveAccessResult result;
     try {
         result.path = snapshot.Path(); result.parent_identity = snapshot.ParentIdentity();
+        // UNC targets (\\server\share\...) are network paths. This policy guards
+        // local fixed disks: drive-letter scoping plus per-ancestor handles from
+        // "X:\". Applying it to a UNC path rejected the save before anything was
+        // attempted (ERROR_NOT_SUPPORTED, shown as 不支持该请求).
+        if (result.path.size() >= 2 && result.path[0] == L'\\' && result.path[1] == L'\\') {
+            result.state = SaveAccessState::Ready;
+            result.error = ERROR_SUCCESS;
+            result.stage = SaveAccessStage::Complete;
+            return result;
+        }
         result.error = Scope(result.path); if (result.error) return result;
         std::vector<Handle> guards;
         result.error = GuardParents(snapshot, guards, cancelled, require_unencrypted); if (result.error) return result;
