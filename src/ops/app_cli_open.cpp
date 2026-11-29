@@ -3,6 +3,10 @@
 
 #include "../common/path_utils.h"
 
+#include <windows.h>
+#include <tlhelp32.h>
+
+#include <algorithm>
 #include <cwctype>
 #include <mutex>
 #include <unordered_map>
@@ -27,6 +31,47 @@ std::wstring Stem(const std::wstring& path) {
 std::wstring ParentOf(const std::wstring& path) {
     const size_t slash = path.find_last_of(L"\\/");
     return slash == std::wstring::npos ? std::wstring() : path.substr(0, slash);
+}
+
+// The CLI runs with SW_HIDE + CREATE_NO_WINDOW, so Windows treats the app it
+// starts as a background launch and never hands it the foreground. Find that
+// process's top-level window and bring it forward ourselves.
+bool ActivateAppWindow(const std::wstring& app_exe) {
+    const std::wstring exe_name = [&] {
+        const size_t slash = app_exe.find_last_of(L"\\/");
+        return slash == std::wstring::npos ? app_exe : app_exe.substr(slash + 1);
+    }();
+    if (exe_name.empty()) return false;
+    std::vector<DWORD> pids;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap != INVALID_HANDLE_VALUE) {
+        PROCESSENTRY32W pe{sizeof(pe)};
+        if (Process32FirstW(snap, &pe)) {
+            do {
+                if (_wcsicmp(pe.szExeFile, exe_name.c_str()) == 0) pids.push_back(pe.th32ProcessID);
+            } while (Process32NextW(snap, &pe));
+        }
+        CloseHandle(snap);
+    }
+    if (pids.empty()) return false;
+    struct Search {
+        const std::vector<DWORD>* pids = nullptr;
+        HWND found = nullptr;
+    } search{&pids};
+    EnumWindows([](HWND wnd, LPARAM param) -> BOOL {
+        auto* s = reinterpret_cast<Search*>(param);
+        DWORD pid = 0;
+        GetWindowThreadProcessId(wnd, &pid);
+        if (std::find(s->pids->begin(), s->pids->end(), pid) == s->pids->end()) return TRUE;
+        if (!IsWindowVisible(wnd) || GetWindow(wnd, GW_OWNER) != nullptr) return TRUE;
+        if (GetWindowTextLengthW(wnd) == 0) return TRUE;   // splash / tool windows
+        s->found = wnd;
+        return FALSE;                                      // first real top-level wins
+    }, reinterpret_cast<LPARAM>(&search));
+    if (!search.found) return false;
+    if (IsIconic(search.found)) ShowWindow(search.found, SW_RESTORE);
+    SetForegroundWindow(search.found);
+    return true;
 }
 
 // app exe (lower) -> its CLI ("" = none). File-system probes, so remember them.
@@ -131,6 +176,13 @@ bool TryOpenWithBundledCli(const std::wstring& app_exe, const std::wstring& file
         }
     }
     DeleteFileW(request);
+    if (accepted) {
+        // A cold start may not have a window yet; a few short tries are enough.
+        for (int attempt = 0; attempt < 6; ++attempt) {
+            if (ActivateAppWindow(app_exe)) break;
+            Sleep(120);
+        }
+    }
     return accepted;
 }
 
