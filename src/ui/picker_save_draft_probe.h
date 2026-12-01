@@ -35,9 +35,7 @@ public:
             state_->result.reset();
         }
         state_->wake.notify_one();
-        // CancelSynchronousIo waits for the worker to acknowledge the cancel,
-        // which blocks the caller on slow filesystem I/O. The worker owns a
-        // shared State and is detached, so it exits by itself.
+        CancelSynchronousIo(worker_.native_handle());
         worker_.detach();
     }
     void Cancel() {
@@ -48,6 +46,7 @@ public:
             state_->pending.reset();
             state_->result.reset();
         }
+        CancelSynchronousIo(worker_.native_handle());
     }
     bool Start(uint64_t generation, const std::wstring& path) {
         Cancel();

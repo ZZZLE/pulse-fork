@@ -75,8 +75,7 @@ TrayCompareMetadata::~TrayCompareMetadata() {
     state->stopped = true;
     if (state->current) state->current->cancelled = true;
     state->pending.reset(); state->notify = nullptr;
-    // cancelled/stopped plus the wake event end the worker; a synchronous I/O
-    // cancel here blocked the destroying thread.
+    if (state->thread) CancelSynchronousIo(state->thread);
     state->wake.notify_one();
 }
 void TrayCompareMetadata::Cancel() {
@@ -85,6 +84,7 @@ void TrayCompareMetadata::Cancel() {
     if (!state->current) return;
     state->current->cancelled = true;
     state->current.reset(); state->pending.reset(); state->notify = nullptr;
+    if (state->thread) CancelSynchronousIo(state->thread);
     state->wake.notify_one();
 }
 TrayMetadataSnapshot TrayCompareMetadata::Read(const TrayMetadataKey& key, HWND notify) {
@@ -94,8 +94,7 @@ TrayMetadataSnapshot TrayCompareMetadata::Read(const TrayMetadataKey& key, HWND 
     if (state->current && state->current->key == key &&
         (state->result.status == TrayMetadataSnapshot::Status::Pending || GetTickCount64() < state->retry_at)) return state->result;
     if (state->current) state->current->cancelled = true;
-    // Read() runs on the UI thread for every tray update; the previous
-    // CancelSynchronousIo here waited for the worker's file read to abort.
+    if (state->thread) CancelSynchronousIo(state->thread);
     auto job = std::make_shared<State::Job>(); job->key = key; job->generation = ++state->generation;
     state->current = state->pending = job;
     state->result = {}; state->result.generation = job->generation;

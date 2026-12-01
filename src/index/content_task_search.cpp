@@ -258,9 +258,8 @@ bool RunContentTaskSupplement(const ContentIndexConfig &config, const ContentSea
             stop = true;
             SetEvent(event);
             wake.notify_all();
-            // No CancelSynchronousIo: stop/event/wake already end the workers,
-            // and waiting for them to acknowledge a cancel blocked the caller
-            // on slow filesystem reads.
+            for (auto &thread : threads)
+                CancelSynchronousIo(thread.native_handle());
             threads.clear();
         }
         ~Join() {

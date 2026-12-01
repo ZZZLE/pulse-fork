@@ -789,9 +789,7 @@ std::shared_future<void> FolderSizes::SuspendVolume(const std::wstring& root) {
         if (entry.value.has_value && entry.value.source != FolderSizeSource::Index) entry.value.state = FolderSizeState::Cached;
         entry.work = {};
     }
-    // No CancelSynchronousIo: the worker polls state.stopping/kick and this runs
-    // on the UI thread whenever a scan is suspended, where waiting for an I/O
-    // cancel acknowledgement froze the window.
+    if (state.worker.joinable() && Within(state.active_scan_path, key)) CancelSynchronousIo(state.worker.native_handle());
     if (!state.worker.joinable()) state.worker = std::thread([&state] { state.Run(); });
     state.changed = true; state.kick = true;
     state.wake.notify_all();
@@ -933,8 +931,7 @@ void FolderSizes::Cancel(const std::wstring& path) {
         found->second.auto_deferred = true;
     }
     state.manual.erase(key); ++state.scope; state.changed = true; state.kick = true;
-    // The worker polls state.kick/active_scan_path; a synchronous I/O cancel
-    // here made the UI stall whenever a manual scan was cancelled.
+    if (state.worker.joinable() && state.active_scan_path == key) CancelSynchronousIo(state.worker.native_handle());
     state.wake.notify_all();
 }
 FolderSizeWork FolderSizes::GetWork(const std::wstring& path) const {
@@ -1033,11 +1030,12 @@ void FolderSizes::Stop() {
         std::lock_guard lock(state.mutex);
         state.stopping = true;
         if (state.index_cancel) SetEvent(state.index_cancel);
-        // stopping/wake/index_cancel end both workers; waiting for a synchronous
-        // I/O cancel stalled the UI (and shutdown waited on the cache write).
+        // The worker takes this mutex before its final save. Issue cancellation
+        // first so shutdown cannot cancel the cache write it is waiting for.
+        if (state.worker.joinable()) CancelSynchronousIo(state.worker.native_handle());
     }
     state.wake.notify_all();
     if (state.worker.joinable()) state.worker.join();
-    if (state.index_worker.joinable()) { state.index_worker.join(); }
+    if (state.index_worker.joinable()) { CancelSynchronousIo(state.index_worker.native_handle()); state.index_worker.join(); }
 }
 } // namespace pulse::app

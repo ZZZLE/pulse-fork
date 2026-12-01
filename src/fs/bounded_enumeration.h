@@ -80,9 +80,7 @@ Result RunBoundedEnumeration(bool network, Provider provider, Cancelled cancelle
         thread.join();
     } catch (...) {
         state->cancel = true;
-        // Detach instead of cancelling synchronously: the worker polls `cancel`
-        // and the caller already gave up, so waiting for an I/O cancel only
-        // stalls whoever is unwinding (the UI thread on a cancelled browse).
+        CancelSynchronousIo(thread.native_handle());
         thread.detach();
         throw;
     }

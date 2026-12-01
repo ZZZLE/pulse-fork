@@ -633,9 +633,7 @@ void EnumerateDirectory(const std::wstring& path, std::vector<DirEntry>& out, co
             const bool cancelled = options.cancelled && options.cancelled();
             if (cancelled || GetTickCount64() - start >= options.timeout_ms) {
                 request->cancelled = true;
-                // Detach, do not cancel synchronously: the worker polls
-                // request->cancelled and this path is on the UI thread while a
-                // browse is being abandoned or timed out.
+                CancelSynchronousIo(worker.native_handle());
                 worker.detach();
                 throw std::runtime_error(cancelled ? "Directory enumeration cancelled" : "Directory enumeration timed out");
             }
@@ -647,6 +645,7 @@ void EnumerateDirectory(const std::wstring& path, std::vector<DirEntry>& out, co
     } catch (...) {
         if (worker.joinable()) {
             request->cancelled = true;
+            CancelSynchronousIo(worker.native_handle());
             worker.detach();
         }
         throw;

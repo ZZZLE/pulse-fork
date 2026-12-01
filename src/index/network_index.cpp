@@ -1041,9 +1041,7 @@ void NetworkIndex::Stop() {
     { std::lock_guard<std::mutex> lock(mu_); }
     crawl_cv_.notify_all();
     search_cv_.notify_all();
-    // running_ plus the wake events already tell the crawl thread to stop; a
-    // CancelSynchronousIo here would block the caller until it acknowledged,
-    // which stalled the UI when the index was stopped or shut down.
+    if (crawl_thread_.joinable()) CancelSynchronousIo(crawl_thread_.native_handle());
     if (crawl_thread_.joinable()) crawl_thread_.join();
     if (watch_thread_.joinable()) watch_thread_.join();
     if (search_thread_.joinable()) search_thread_.join();

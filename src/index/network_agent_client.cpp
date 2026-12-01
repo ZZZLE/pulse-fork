@@ -253,9 +253,7 @@ void NetworkAgentClient::Stop() {
             active_pipe_ = INVALID_HANDLE_VALUE;
         }
     }
-    // The pipe is closed above, so a blocked read in the search thread fails and
-    // it exits on its own. CancelSynchronousIo would wait for it to acknowledge
-    // the cancel, stalling whichever thread called this (the UI on a close).
+    if (search_thread_.joinable()) CancelSynchronousIo(search_thread_.native_handle());
     if (search_thread_.joinable()) search_thread_.join();
     std::lock_guard<std::mutex> lock(request_mu_);
     if (agent_process_) {
