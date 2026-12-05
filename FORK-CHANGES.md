@@ -145,35 +145,11 @@ UNC 路径第 2 个字符是 `\`，于是**在任何写入之前**就返回 `ERR
 > 排查提示：`ERROR_NOT_SUPPORTED` 在该文件里出现两次（`Scope` 的盘符检查与
 > `GetDriveTypeW` 的固定盘检查），网络保存要先看第一处。
 
-## 卡顿：移除阻塞的 `CancelSynchronousIo`
+## 卡顿修复（已回退）
 
-**症状**：界面偶尔「点哪都没反应」但 fps 无波动、进程 `Responding=True`；
-频率高且与操作无规律关联。
-
-**诊断**：`--hang-watch` 采样（`Diagnostics/Perf/frame-<pid>.log`）在卡顿时抓到
-固定栈：`ntdll` + `KERNELBASE` + `pulse.exe+0x8aca01`，对应
-`KERNEL32!CancelSynchronousIo`，`elapsed` 400 ms–1.1 s。
-
-**原因**：`CancelSynchronousIo` 会**等待目标线程响应取消**。工作线程正在做
-同步 IO（读目录、读托盘元数据、读缩略图、访问网络盘）时，调用方（通常是 UI
-线程）就被卡住。而这些 worker 本来都已经有 `stop`/`running_` 标志 + 唤醒事件，
-不取消也会自己退出。
-
-**修复**：删除 16 处调用（保留 `network_agent_client.cpp` 的
-`Deadline::OnTimer`——它在定时器线程，且是超时机制本身）：
-
-| 文件 | 原触发场景 |
-|---|---|
-| `fs/bounded_enumeration.h`、`fs/fs_enum.cpp`、`fs/fs_watch.cpp` | 浏览目录、取消枚举、目录监视停止 |
-| `folder_sizes.cpp`（3 处） | 文件夹大小：暂停/取消/关闭 |
-| `tray_compare_metadata.cpp`（3 处） | 托盘元数据每次读取 |
-| `thumbnail_cache.cpp`、`quick_preview_size_probe.h`、`picker_save_draft_probe.h` | 预览窗口关闭、尺寸探测、保存草稿探测 |
-| `network_agent_client.cpp`、`network_index.cpp`、`content_task_search.cpp` | 网络搜索/索引停止 |
-| `cloud_download.cpp`、`store_trust_watch.cpp`、`development_reload.cpp` | 云下载取消、扩展监视/重载停止 |
-
-> 合并提示：上游若在这些位置新增同类取消逻辑，按同样理由**不要**恢复
-> `CancelSynchronousIo`；需要主动中断 IO 时应改用异步 IO + `CancelIoEx`（按句柄，
-> 不等待调用方）。
+`CancelSynchronousIo` 阻塞导致的界面卡顿修复曾在本 fork 实现（提交 `6b054480`），
+后为生成 feature-only 对比构建而回退（提交 `dce810f3`）。**当前代码不含该修复**，
+因此本节不再作为本 fork 的改动记录；如需恢复，可从上述提交取回实现。
 
 ## 通过自带 CLI 打开的程序不抢前台
 
