@@ -1,5 +1,7 @@
 # 更新日志（本 fork）
 
+← **[返回 README](README.md)**
+
 本文件按**时间倒序**记录本 fork 的每一次改动，面向「这个版本修了什么、加了什么」。
 功能原理与参数细节看 [FORK-CHANGES.md](FORK-CHANGES.md)，这里只记改动事实与影响面。
 
