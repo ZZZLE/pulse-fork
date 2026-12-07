@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <winnetwk.h>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -72,11 +73,39 @@ DWORD CheckAncestors(const Path& path, bool file, Drive drive, Attributes attrib
         end = next == path.value.npos ? path.value.size() : next;
     }
 }
+// A mapped network drive (Z: -> \\server\share) resolves through
+// GetFinalPathNameByHandleW to its UNC target, not to the drive letter, so a
+// requested "Z:\..." never compares equal to the observed
+// "\\server\share\...". Translate the drive letter to its UNC target before
+// concluding the identity check failed. Local drives keep the direct compare.
 inline bool SamePath(std::wstring_view requested, std::wstring_view resolved) noexcept {
     try {
         Path left, right;
-        return Parse(requested, left) && Parse(resolved, right) &&
-            CompareStringOrdinal(left.value.c_str(), -1, right.value.c_str(), -1, TRUE) == CSTR_EQUAL;
+        if (!Parse(requested, left) || !Parse(resolved, right)) return false;
+        if (CompareStringOrdinal(left.value.c_str(), -1, right.value.c_str(), -1, TRUE) == CSTR_EQUAL)
+            return true;
+        // One side drive-lettered, the other UNC: compare the UNC form.
+        if (left.unc == right.unc) return false;
+        const Path& lettered = left.unc ? right : left;
+        if (lettered.value.size() < 3 || lettered.value[1] != L':' || lettered.unc) return false;
+        wchar_t target[1024]{};
+        DWORD length = static_cast<DWORD>(std::size(target));
+        const std::wstring device = lettered.value.substr(0, 2);
+        if (WNetGetConnectionW(device.c_str(), target, &length) != NO_ERROR) return false;
+        // WNetGetConnection leaves the buffer capacity in `length` on success, so the
+        // string must be measured rather than built from that capacity: a 1024-character
+        // buffer of NULs compares unequal to every real path.
+        target[std::size(target) - 1] = L'\0';
+        std::wstring mapped(target);
+        while (!mapped.empty() && mapped.back() == L'\\') mapped.pop_back();
+        if (mapped.empty()) return false;
+        std::wstring rest = lettered.value.substr(2);           // "\dir\file"
+        if (!rest.empty() && rest.front() == L'\\') rest.erase(0, 1);
+        std::wstring candidate = rest.empty() ? mapped : mapped + L'\\' + rest;
+        Path translated;
+        if (!Parse(candidate, translated)) return false;
+        return CompareStringOrdinal(translated.value.c_str(), -1, (left.unc ? left : right).value.c_str(),
+                                    -1, TRUE) == CSTR_EQUAL;
     } catch (...) {
         return false; // Identity cannot be established; callers still close their probe handle.
     }

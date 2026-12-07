@@ -1,4 +1,5 @@
 #include "file_save_access_policy.h"
+#include "common/picker_user_storage.h"
 #include <algorithm>
 #include <array>
 #include <cwchar>
@@ -48,17 +49,28 @@ DWORD SamePath(HANDLE handle, const std::wstring& path) {
     if (n >= name.size()) return ERROR_FILENAME_EXCED_RANGE;
     const wchar_t* actual = name.data();
     if (wcsncmp(actual, L"\\\\?\\", 4) == 0) actual += 4;
-    return CompareStringOrdinal(actual, -1, path.c_str(), -1, TRUE) == CSTR_EQUAL ? ERROR_SUCCESS : ERROR_NOT_SUPPORTED;
+    // Mapped network drives resolve to their UNC target (Z:\ -> \\server\share),
+    // so a plain string compare rejects every save and revalidation on a network
+    // drive. picker_user_storage::SamePath translates the drive letter first.
+    return pulse::picker_user_storage::SamePath(path, actual) ? ERROR_SUCCESS : ERROR_NOT_SUPPORTED;
+}
+bool IsNetworkTarget(const std::wstring& path) {
+    // UNC (\\server\share\...) and mapped network drives (Z:\ -> DRIVE_REMOTE)
+    // are both network targets. The fixed-disk rule below exists to keep local
+    // saves off reparse points and device namespaces; applying it to either kind
+    // of network path rejected the save with ERROR_NOT_SUPPORTED ("不支持该请求").
+    if (path.size() >= 2 && path[0] == L'\\' && path[1] == L'\\') return true;
+    if (path.size() >= 3 && ((path[0] >= L'A' && path[0] <= L'Z') || (path[0] >= L'a' && path[0] <= L'z')) &&
+        path[1] == L':' && path[2] == L'\\')
+        return GetDriveTypeW(path.substr(0, 3).c_str()) == DRIVE_REMOTE;
+    return false;
 }
 DWORD Scope(const std::wstring& path) {
-    // A UNC target (\\server\share\...) is a network path, not a drive letter.
-    // The fixed-disk rule below exists to keep local saves off reparse points and
-    // device namespaces; applying it to UNC rejected every network save with
-    // ERROR_NOT_SUPPORTED ("不支持该请求"). The per-ancestor guards still run.
     if (path.size() >= 2 && path[0] == L'\\' && path[1] == L'\\') return ERROR_SUCCESS;
     if (path.size() < 3 || !((path[0] >= L'A' && path[0] <= L'Z') || (path[0] >= L'a' && path[0] <= L'z')) ||
         path[1] != L':' || path[2] != L'\\' || path.find(L':', 2) != path.npos) return ERROR_NOT_SUPPORTED;
-    return GetDriveTypeW(path.substr(0, 3).c_str()) == DRIVE_FIXED ? ERROR_SUCCESS : ERROR_NOT_SUPPORTED;
+    const DWORD type = GetDriveTypeW(path.substr(0, 3).c_str());
+    return (type == DRIVE_FIXED || type == DRIVE_REMOTE) ? ERROR_SUCCESS : ERROR_NOT_SUPPORTED;
 }
 // Attribute-only opens do not participate in normal sharing checks. Request
 // actual directory read access while withholding write/delete sharing, retaining
@@ -134,11 +146,12 @@ SaveAccessResult ValidateLocalSaveAccessV1(const SaveConfirmationSnapshot& snaps
     SaveAccessResult result;
     try {
         result.path = snapshot.Path(); result.parent_identity = snapshot.ParentIdentity();
-        // UNC targets (\\server\share\...) are network paths. This policy guards
-        // local fixed disks: drive-letter scoping plus per-ancestor handles from
-        // "X:\". Applying it to a UNC path rejected the save before anything was
-        // attempted (ERROR_NOT_SUPPORTED, shown as 不支持该请求).
-        if (result.path.size() >= 2 && result.path[0] == L'\\' && result.path[1] == L'\\') {
+        // UNC targets (\\server\share\...) and mapped network drives (Z:\ ->
+        // DRIVE_REMOTE) are network paths. This policy guards local fixed disks:
+        // drive-letter scoping plus per-ancestor handles from "X:\". Applying it
+        // to a network target rejected the save before anything was attempted
+        // (ERROR_NOT_SUPPORTED, shown as 不支持该请求).
+        if (IsNetworkTarget(result.path)) {
             result.state = SaveAccessState::Ready;
             result.error = ERROR_SUCCESS;
             result.stage = SaveAccessStage::Complete;

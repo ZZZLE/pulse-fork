@@ -273,8 +273,13 @@ SaveTargetResult ResolveSaveTarget(const SaveTargetRequest& request) {
 
 bool NormalizeLocalSaveDirectory(std::wstring_view path, std::wstring& normalized) {
     picker_user_storage::Path parsed;
-    if (path.size() >= 32760 || !ValidText(path) || !picker_user_storage::Parse(path, parsed) || parsed.unc)
+    if (path.size() >= 32760 || !ValidText(path) || !picker_user_storage::Parse(path, parsed))
         return false;
+    // UNC roots are accepted here too: the fixed-disk guards this used to protect
+    // live in ValidateLocalSaveAccessV1, which now short-circuits network targets
+    // itself. Mapping drives (Z:) parse as ordinary drive letters and were never
+    // the problem; UNC shares were rejected outright, so a save started from a
+    // \\server\share place could not even build its draft.
     // Do not change extended-path semantics when the picker removes the prefix.
     const std::wstring_view value(parsed.value);
     for (size_t start = parsed.root_length; start < value.size();) {
