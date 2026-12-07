@@ -1138,20 +1138,30 @@ void MainRenderer::DrawSidebarPass(const WindowViewModel& vm, const D2D1_RECT_F&
             // The section being dragged stays lit for the whole gesture.
             const bool header_dragging = vm.sidebar_group_drag_id >= 0 &&
                 vm.sidebar[slot.group].id == vm.sidebar_group_drag_id;
-            // #80: on a navigable section the title is a link and lights on
-            // its own; the rest of the row keeps the fold hover.
+            // The whole row is the navigation link now, so it lights as a row; the
+            // chevron keeps its own small highlight so the fold affordance stays
+            // visible and separate from the link.
             const SidebarGroup& group = vm.sidebar[slot.group];
-            const bool title_hot = group.navigable && !header_dragging &&
-                IsHovered(vm, HitTestResult::SidebarHeader, slot.group, 1);
-            header.state.hovered = header_dragging ||
-                (!title_hot && IsHovered(vm, HitTestResult::SidebarHeader, slot.group));
-            if (title_hot) {
-                painter_.FillRoundedRect(
-                    painter_.SidebarSectionHeaderTitleRect(slot.rc, group.header,
-                                                           !group.icon_glyph.empty()),
-                    6.0f * scale_, theme.fill_hover);
+            const bool chev_hot = group.navigable && !header_dragging &&
+                IsHovered(vm, HitTestResult::SidebarHeader, slot.group, 3);
+            const bool row_hot = !chev_hot && IsHovered(vm, HitTestResult::SidebarHeader, slot.group, 1);
+            header.state.hovered = header_dragging || row_hot;
+            if (row_hot || header_dragging) {
+                painter_.FillRoundedRect(slot.rc, 6.0f * scale_, theme.fill_hover);
             }
             painter_.DrawSidebarSectionHeader(header);
+            if (chev_hot) {
+                const float chev_band = (group.add_action != SidebarAddAction::None
+                    ? 54.0f : 24.0f) * scale_;
+                painter_.FillRoundedRect(
+                    D2D1::RectF(slot.rc.right - chev_band, slot.rc.top + 2.0f * scale_,
+                                slot.rc.right - 2.0f * scale_, slot.rc.bottom - 2.0f * scale_),
+                    6.0f * scale_, theme.fill_hover);
+                // Redraw the chevron over the fresh highlight.
+                painter_.DrawSidebarSectionChevron(slot.rc, group.collapsed,
+                                                   !group.icon_glyph.empty(),
+                                                   group.add_action != SidebarAddAction::None);
+            }
             if (header.skip_glyph) {
                 DrawFluentSvg(header_svg, painter_.SidebarSectionHeaderIconRect(slot.rc),
                               1.0f, nullptr, true);

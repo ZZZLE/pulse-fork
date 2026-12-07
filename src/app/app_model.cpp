@@ -11,6 +11,7 @@
 #include "split_tree_shape.h"
 #include "layout_pane_selection.h"
 #include "network_sidebar.h"
+#include "app_network_locations.h"
 #include "pane_banner.h"
 #include "../common/config_json.h"
 #include "search_query.h"
@@ -3656,7 +3657,12 @@ ui::WindowViewModel BuildWindowViewModel(const Pane& pane,
     tags.icon_glyph = L"\xE8EC";          // tag
     drives.icon_glyph = L"\xE977";        // this PC
     drives.navigable = true;             // the title opens This PC (#80)
+    drives.navigation_path = L"";        // This PC itself (empty path)
     nets.icon_glyph = L"\xE968";          // network
+    // The network section is navigable too: the row opens Network locations
+    // and only the fold chevron collapses it, matching This PC.
+    nets.navigable = true;
+    nets.navigation_path = kNetworkLocationsPath;
     // The narrow rail titles each section with a short word that fits 48dip.
     workspaces.rail_header = l10n::Get(l10n::StringId::SidebarRailWorkspaces);
     access.rail_header = l10n::Get(l10n::StringId::SidebarRailQuickAccess);

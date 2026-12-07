@@ -1350,10 +1350,13 @@ HitTestResult MainRenderer::HitTest(const WindowViewModel& vm, const D2D1_RECT_F
                 r.label = vm.sidebar[slot.group].header;
                 const SidebarGroup& group = vm.sidebar[slot.group];
                 if (r.region == HitTestResult::SidebarHeader && group.navigable) {
-                    // #80: sub_index 1 = the title link; the rest folds.
-                    const D2D1_RECT_F title = painter_.SidebarSectionHeaderTitleRect(
-                        slot.rc, group.header, !group.icon_glyph.empty());
-                    if (ContainsPt(title, x, y)) r.sub_index = 1;
+                    // The whole row navigates; only the chevron on the trailing
+                    // edge folds. The chevron is drawn at right-22dip..right-8dip,
+                    // so the fold hit area gets that band plus 2dip of slack and
+                    // nothing else, leaving the row a full-width link.
+                    const float chev_left = slot.rc.right - (group.add_action != SidebarAddAction::None
+                        ? 54.0f : 24.0f) * scale_;
+                    r.sub_index = x >= chev_left ? 3 : 1;
                 }
                 return r;
             }

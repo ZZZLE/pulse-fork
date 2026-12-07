@@ -225,7 +225,10 @@ constexpr wchar_t kPickerTrayPrefix[] = L"pulse-picker-tray:";
 // Where the last pick of each mode was made, and how it was viewed, for this
 // session.
 std::wstring g_last_folder[4];
-ViewMode g_last_view[4] = {ViewMode::Details, ViewMode::LargeIcons, ViewMode::Details, ViewMode::Details};
+// Index: 0 = folder picker, 1 = image, 2 = open, 3 = save. The save dialog opens
+// in Large icons so a takeover shows thumbnails first (it is mostly a "where do
+// I put this picture" view), matching the picker's other image-centric modes.
+ViewMode g_last_view[4] = {ViewMode::Details, ViewMode::LargeIcons, ViewMode::Details, ViewMode::LargeIcons};
 
 bool KeyDown(int key) { return (GetKeyState(key) & 0x8000) != 0; }
 
@@ -7515,9 +7518,10 @@ private:
             if (hit.index >= 0 && hit.index < static_cast<int>(vm_.sidebar.size())) {
                 const SidebarGroup& group = vm_.sidebar[static_cast<size_t>(hit.index)];
                 if (group.id == kGroupPickerTray) { tray_collapsed_ = !tray_collapsed_; Relayout(); Invalidate(); return; }
-                // The This PC title opens This PC; the chevron folds.
+                // The whole row navigates on a navigable section; only the chevron
+                // folds. A plain header (not navigable) still folds from anywhere.
                 if (hit.sub_index == 1 && group.navigable) Navigate(group.navigation_path, true);
-                else {
+                else if (hit.sub_index == 3 || !group.navigable) {
                     bool& collapsed = collapsed_[CollapseSlot(group.id)];
                     collapsed = !collapsed;
                     Invalidate();

@@ -3100,9 +3100,12 @@ D2D1_RECT_F Painter::SidebarSectionHeaderIconRect(const D2D1_RECT_F& bounds) con
 D2D1_RECT_F Painter::SidebarSectionHeaderTitleRect(const D2D1_RECT_F& bounds,
                                                    std::wstring_view text, bool has_icon) const {
     // Same layout as DrawSidebarSectionHeader: icon, 6 px gap, then the text.
+    // The title rect is deliberately generous (text width + padding) so the
+    // navigation link is an easy target; the chevron at the trailing edge owns
+    // the separate, small fold hit area and never overlaps this rect.
     const float text_left = has_icon ? SidebarSectionHeaderIconRect(bounds).right + Px(6.0f)
                                      : bounds.left + Px(10.0f);
-    const float max_right = bounds.right - Px(60.0f);
+    const float max_right = bounds.right - Px(30.0f);
     float width = 0.0f;
     if (IDWriteTextLayout* layout = GetTextLayout(compositor_, SectionFormat(), text,
             std::max(1.0f, max_right - text_left), std::max(1.0f, Height(bounds)),
@@ -3110,9 +3113,9 @@ D2D1_RECT_F Painter::SidebarSectionHeaderTitleRect(const D2D1_RECT_F& bounds,
         DWRITE_TEXT_METRICS metrics{};
         if (SUCCEEDED(layout->GetMetrics(&metrics))) width = metrics.width;
     }
-    const float right = std::max(text_left, std::min(max_right, text_left + width + Px(8.0f)));
-    return D2D1::RectF(bounds.left + Px(2.0f), bounds.top + Px(3.0f), right,
-                       bounds.bottom - Px(3.0f));
+    const float right = std::max(text_left, std::min(max_right, text_left + width + Px(10.0f)));
+    return D2D1::RectF(bounds.left + Px(2.0f), bounds.top + Px(2.0f), right,
+                       bounds.bottom - Px(2.0f));
 }
 
 void Painter::DrawSidebarSectionHeader(const SidebarSectionHeaderSpec& spec) {
@@ -3160,6 +3163,19 @@ void Painter::DrawSidebarSectionHeader(const SidebarSectionHeaderSpec& spec) {
     DrawGlyphWithFormat(spec.expanded ? kChevronDown : kChevronRight,
                         D2D1::RectF(spec.bounds.right - chevron_slot - Px(8.0f), spec.bounds.top,
                                     spec.bounds.right - Px(8.0f), spec.bounds.bottom),
+                        foreground, SmallIconFormat());
+}
+
+void Painter::DrawSidebarSectionChevron(const D2D1_RECT_F& bounds, bool collapsed,
+                                        bool has_icon, bool has_trailing_action) {
+    if (!theme_) return;
+    (void)has_icon;
+    (void)has_trailing_action;
+    const D2D1_COLOR_F foreground = theme_->text_secondary;
+    const float chevron_slot = Px(14.0f);
+    DrawGlyphWithFormat(collapsed ? kChevronRight : kChevronDown,
+                        D2D1::RectF(bounds.right - chevron_slot - Px(8.0f), bounds.top,
+                                    bounds.right - Px(8.0f), bounds.bottom),
                         foreground, SmallIconFormat());
 }
 

@@ -610,6 +610,10 @@ public:
     // section (#80). Stops short of the add button and the chevron.
     D2D1_RECT_F SidebarSectionHeaderTitleRect(const D2D1_RECT_F& bounds,
                                               std::wstring_view text, bool has_icon) const;
+    // The fold chevron on its own, so a row highlight can be painted under it
+    // without redrawing the title.
+    void DrawSidebarSectionChevron(const D2D1_RECT_F& bounds, bool collapsed,
+                                   bool has_icon, bool has_trailing_action);
     D2D1_RECT_F SidebarItemIconRect(const D2D1_RECT_F& bounds, bool status_dot) const;
     D2D1_RECT_F DriveSidebarItemIconRect(const D2D1_RECT_F& bounds) const;
     void DrawDriveSidebarItem(const DriveSidebarItemSpec& spec);
